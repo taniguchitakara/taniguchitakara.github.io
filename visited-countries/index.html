@@ -41,10 +41,22 @@ svg:has(g:hover) g:not(:hover) { opacity: .8; }
 .list p { margin: 0 0 8px; }
 .list p:last-child { margin-bottom: 0; }
 .list em { font-style: normal; color: var(--ink2); margin-right: 8px; }
+.gate { max-width: 320px; margin: 18vh auto 0; padding: 0 16px; text-align: center; }
+.gate h1 { margin-bottom: 16px; }
+.gate input { width: 100%; padding: 10px 12px; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.gate button { margin-top: 10px; width: 100%; padding: 10px; font: inherit; color: var(--bg); background: var(--ink); border: 0; border-radius: 8px; cursor: pointer; }
+.gate p { min-height: 1.6em; margin: 10px 0 0; font-size: 13px; color: #d9534f; }
+[hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<main>
+<form class="gate" id="gate" hidden>
+  <h1>Travel Map</h1>
+  <input type="password" id="pw" placeholder="パスワード" autocomplete="current-password" autofocus aria-label="パスワード">
+  <button type="submit">開く</button>
+  <p id="gate-err" role="alert"></p>
+</form>
+<main id="app" hidden>
   <h1>Travel Map</h1>
   <p class="sub">行ったことがある場所</p>
   <div class="tabs" role="tablist">
@@ -144,7 +156,30 @@ document.addEventListener('pointermove', e => {
   tip.textContent = g.dataset.tip; tip.style.display = 'block'; move(e);
 });
 document.addEventListener('pointerleave', () => tip.style.display = 'none');
-init().catch(e => { document.body.insertAdjacentHTML('beforeend', '<p style="padding:16px">読み込みに失敗しました: ' + e.message + '</p>'); });
+// ---- password gate (client-side only: keeps casual visitors out, not a substitute for real access control) ----
+const GATE = { salt: '5fd32727a4755e177a18fdf465b33f71', iter: 200000, hash: '49b7de26d317787e5cd955a07ddbd2ff76b3026e5904852045acbfcccee71f9e' };
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+async function derive(pw) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const salt = Uint8Array.from(GATE.salt.match(/../g), h => parseInt(h, 16));
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: GATE.iter }, key, 256));
+}
+const store = { get() { try { return localStorage.getItem('vc-key'); } catch { return null; } },
+                set(v) { try { localStorage.setItem('vc-key', v); } catch {} } };
+function start() {
+  $('gate').hidden = true; $('app').hidden = false;
+  init().catch(e => { document.body.insertAdjacentHTML('beforeend', '<p style="padding:16px">読み込みに失敗しました: ' + e.message + '</p>'); });
+}
+if (store.get() === GATE.hash) start();
+else {
+  $('gate').hidden = false;
+  $('gate').addEventListener('submit', async e => {
+    e.preventDefault();
+    const h = await derive($('pw').value);
+    if (h === GATE.hash) { store.set(h); start(); }
+    else { $('gate-err').textContent = 'パスワードが違います'; $('pw').select(); }
+  });
+}
 </script>
 </body>
 </html>
